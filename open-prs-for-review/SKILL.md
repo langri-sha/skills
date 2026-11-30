@@ -3,8 +3,9 @@ name: open-prs-for-review
 description: >-
   Opens the pull requests an agent just reported or listed in the user's own
   signed-in browser, as new windows on the right workspace. Use when the user
-  says "open PRs for review", "open those for review" or "pop the PRs open". Not
-  for reviewing the changes (code-review) or watching CI (babysit-pr).
+  says "open PRs for review", "open those for review" or "pop the PRs open" and
+  the PRs already exist in the conversation. Not for creating PRs (create-pr),
+  reviewing the changes (code-review) or watching CI (babysit-pr).
 metadata:
   author: langri-sha
   version: '1.0.0'
@@ -21,7 +22,9 @@ desktop.
 
 Take the PRs from the conversation's latest report or list, in order. Accept
 `owner/repo#N` references and full URLs. If it is unclear which set the user
-means, ask once; never add a PR that is not in the conversation.
+means, ask once; never add a PR that is not in the conversation. If none exist
+yet, the user wants them opened as PRs, not in a browser: use `create-pr`
+instead.
 
 ## Open them
 
