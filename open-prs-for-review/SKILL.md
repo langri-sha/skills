@@ -16,7 +16,8 @@ metadata:
 Every pull request in the latest report or list opens in the user's own browser,
 so they can review it there, signed in. On Omarchy that is a new Chrome window
 on workspace 1; elsewhere, a new window of the default browser on the current
-desktop.
+desktop. On macOS the window is Chrome's when it is installed, since only Chrome
+reliably opens a new window; otherwise the links open in the default browser.
 
 ## Which PRs
 
