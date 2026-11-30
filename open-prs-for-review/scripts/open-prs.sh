@@ -152,9 +152,10 @@ browser_windows() {
 }
 
 dispatch() {
-  local lua=$1
+  local lua=$1 reply
   shift
-  hyprctl dispatch "$lua" >/dev/null 2>&1 || hyprctl dispatch "$@" >/dev/null
+  reply=$(hyprctl dispatch "$lua" 2>&1) && [ "$reply" = ok ] && return 0
+  reply=$(hyprctl dispatch "$@" 2>&1) && [ "$reply" = ok ]
 }
 
 move_to_workspace() {
