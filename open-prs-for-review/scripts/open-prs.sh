@@ -218,7 +218,7 @@ open_group() {
     move_to_workspace "$workspace" "$address"; then
     placed=$((placed + 1))
   else
-    failed+=("could not find the new window to move it to workspace $workspace")
+    echo "Could not move the new window to workspace $workspace; it is where the browser put it." >&2
   fi
 }
 
