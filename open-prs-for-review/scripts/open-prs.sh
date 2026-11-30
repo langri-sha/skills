@@ -81,6 +81,11 @@ for ref in "$@"; do
     continue
   fi
 
+  if [[ $owner =~ ^\.+$ || $repo =~ ^\.+$ ]]; then
+    failed+=("$ref (not a pull request reference)")
+    continue
+  fi
+
   [ "$files" = 1 ] && view=/files
   key=$(printf '%s/%s#%s' "$owner" "$repo" "$number" | tr '[:upper:]' '[:lower:]')
 
