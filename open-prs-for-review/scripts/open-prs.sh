@@ -130,6 +130,7 @@ launch() {
       if [ -d '/Applications/Google Chrome.app' ]; then
         run open -na 'Google Chrome' --args --new-window "$@"
       else
+        in_new_window=0
         run open "$@"
       fi
       ;;
@@ -143,6 +144,7 @@ launch() {
           setsid -f "$browser" --new-window "$@" >/dev/null 2>&1
         fi
       else
+        in_new_window=0
         local url
         for url in "$@"; do run xdg-open "$url" || return 1; done
       fi
@@ -186,6 +188,7 @@ case $platform in
     ;;
 esac
 
+in_new_window=1
 windows=0
 opened=0
 placed=0
@@ -258,7 +261,13 @@ if [ "$platform" = print ]; then
 elif [ "$windows" -eq 0 ]; then
   line="$verb 0 PRs."
 else
-  [ "$windows" = 1 ] && in='in a new window' || in="in $windows new windows"
+  if [ "$in_new_window" = 0 ]; then
+    in='in the default browser'
+  elif [ "$windows" = 1 ]; then
+    in='in a new window'
+  else
+    in="in $windows new windows"
+  fi
   where=''
   [ "$can_place" = 1 ] && [ "$placed" -gt 0 ] && where=" on workspace $workspace"
   line="$verb $count $in$where."
