@@ -1,11 +1,10 @@
 ---
 name: open-prs-for-review
 description: >-
-  Opens the pull requests an agent just reported or listed in the user's own
-  signed-in browser, as new windows on the right workspace. Use when the user
-  says "open PRs for review", "open those for review" or "pop the PRs open" and
-  the PRs already exist in the conversation. Not for creating PRs (create-pr),
-  reviewing the changes (code-review) or watching CI (babysit-pr).
+  Opens the PRs just reported in the conversation in the user's own browser, as
+  a new window on the right workspace. Use when the user says "open PRs for
+  review" or "open those for review" and the PRs already exist. Not for creating
+  PRs (create-pr) or reviewing them (code-review).
 metadata:
   author: langri-sha
   version: '1.0.0'
