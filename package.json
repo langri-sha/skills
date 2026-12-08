@@ -22,13 +22,13 @@
     "worktrunk:show": "projen worktrunk:show"
   },
   "devDependencies": {
-    "@changesets/cli": "3.0.3",
+    "@changesets/cli": "3.1.0",
     "@langri-sha/lint-staged": "0.9.11",
     "@langri-sha/prettier": "0.4.11",
     "@langri-sha/projen-project": "0.56.0",
     "@langri-sha/tsconfig": "^3.0.0",
     "husky": "9.1.7",
-    "lint-staged": "17.6.2",
+    "lint-staged": "17.6.3",
     "prettier": "3.9.9",
     "projen": "0.104.1",
     "typescript": "6.0.3"
