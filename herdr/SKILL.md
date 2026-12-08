@@ -78,8 +78,13 @@ the launcher cannot verify which mode it selected. It cannot be combined with
 
 `--agent` is `claude`, `codex` or `agy`, Antigravity CLI. `agy` starts with
 `--dangerously-skip-permissions`, takes its startup prompt as `-i`, and resumes
-with `--resume ID`. `whois` reads an agy session from the `presence/ID.lock`
-file the running process holds open, so a fresh agy resumes too.
+with `--resume ID`. Interactive agy ignores `--effort` for a model family, so
+`--model neon`, `carbon` or `hydrogen` with `--effort` becomes the id
+`agy models` lists, `gemini-4-neon-low` and so on; without an effort it is
+`high`, and a full `gemini-4-…` id passes through. `launch` refuses an effort
+the family is not listed at, such as `xhigh` for carbon. Any other model keeps
+`--effort`. `whois` reads an agy session from the `presence/ID.lock` file the
+running process holds open, so a fresh agy resumes too.
 
 ## Task to verb
 
