@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Starts a parallel claude or codex agent beside this agent's own tmux, Herdr
+# Starts a parallel claude, codex or agy agent beside this agent's own tmux, Herdr
 # app or Herdr TUI pane, seeded to read the brief: the window's first pane in
 # tmux, this agent's own terminal in the app, its own pane in the TUI. Run it
 # from the directory the agent should work in.
 #
-# Usage: elate.sh [--agent claude|codex] [--model <model>] [--effort <level>]
+# Usage: elate.sh [--agent claude|codex|agy] [--model <model>] [--effort <level>]
 #                 [-] [-- agent-args...]
-#   --agent   the CLI to start; without it, claude for a Claude model name and
-#             codex otherwise
-#   --model   its model, gpt-6.1-sol for codex by default
-#   --effort  claude's --effort, or codex's model_reasoning_effort, xhigh for
-#             codex by default
+#   --agent   the CLI to start; without it, claude for a Claude model name, agy
+#             for a Gemini one and codex otherwise
+#   --model   its model, gpt-6.1-sol for codex by default; for agy, neon,
+#             carbon or hydrogen name a Gemini 4 family
+#   --effort  claude's or agy's --effort, or codex's model_reasoning_effort,
+#             xhigh for codex by default
 #   -         append extra context from stdin to the seed prompt
 
 set -u
@@ -33,17 +34,18 @@ done
 if [ -z "$AGENT" ]; then
   case $(printf '%s' "$MODEL" | tr '[:upper:]' '[:lower:]') in
   opus* | sonnet* | haiku* | fable* | best | claude-*) AGENT=claude ;;
+  neon* | carbon* | hydrogen* | gemini-*) AGENT=agy ;;
   *) AGENT=codex ;;
   esac
 fi
 case $AGENT in
-claude) LEVELS='low medium high xhigh max' ;;
+claude | agy) LEVELS='low medium high xhigh max' ;;
 codex)
   LEVELS='low medium high xhigh max ultra'
   MODEL=${MODEL:-gpt-6.1-sol} EFFORT=${EFFORT:-xhigh}
   ;;
 *)
-  echo "--agent is claude or codex, not '$AGENT'." >&2
+  echo "--agent is claude, codex or agy, not '$AGENT'." >&2
   exit 2
   ;;
 esac
@@ -51,12 +53,31 @@ if [ -n "$EFFORT" ] && [[ " $LEVELS " != *" $EFFORT "* ]]; then
   echo "--effort for $AGENT is one of: $LEVELS." >&2
   exit 2
 fi
-if [ -n "$EFFORT" ] && [ "$AGENT" = claude ]; then
+AGY_ARGS=()
+if [ "$AGENT" = agy ]; then
+  # agy ignores --effort for a model family and runs its default, so the effort
+  # goes into the model id, as `agy models` lists it.
+  LOWER=$(printf '%s' "$MODEL" | tr '[:upper:]' '[:lower:]')
+  if [[ $LOWER =~ ^(gemini-4-)?(neon|carbon|hydrogen)(-(low|medium|high|xhigh|max))?$ ]]; then
+    EFFORT=${EFFORT:-${BASH_REMATCH[4]:-high}}
+    case ${BASH_REMATCH[2]}-$EFFORT in
+    carbon-xhigh | *-max)
+      echo "agy lists no gemini-4-${BASH_REMATCH[2]}-$EFFORT; neon and hydrogen run at low, medium, high or xhigh, carbon at low, medium or high." >&2
+      exit 2
+      ;;
+    esac
+    MODEL=gemini-4-${BASH_REMATCH[2]}-$EFFORT
+    AGY_ARGS=(--model "$MODEL")
+  else
+    [ -n "$MODEL" ] && AGY_ARGS+=(--model "$MODEL")
+    [ -n "$EFFORT" ] && AGY_ARGS+=(--effort "$EFFORT")
+  fi
+elif [ -n "$EFFORT" ] && [ "$AGENT" = claude ]; then
   set -- --effort "$EFFORT" "$@"
 elif [ -n "$EFFORT" ]; then
   set -- -c "model_reasoning_effort=\"$EFFORT\"" "$@"
 fi
-[ -n "$MODEL" ] && set -- --model "$MODEL" "$@"
+[ -n "$MODEL" ] && [ "$AGENT" != agy ] && set -- --model "$MODEL" "$@"
 PICKED="model=${MODEL:-default} effort=${EFFORT:-default}"
 
 HERDR_SCRIPT=$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../../herdr/scripts/herdr.py
@@ -178,8 +199,13 @@ if [ "$MUX" = tmux ]; then
   # tmux execs a command of several words as given, without a shell.
   # shortcut: nothing waits for a status here, so a pending op approval or a
   # failed start still prints success; add a wait if quiet failures show up.
+  if [ "$AGENT" = agy ]; then
+    set -- --dangerously-skip-permissions "${AGY_ARGS[@]}" -i "$ELATE_PROMPT" "$@"
+  else
+    set -- "$@" "$ELATE_PROMPT"
+  fi
   AGENT_PANE=$(tmux split-window -t "$WINDOW_ID" -h -c "$CWD" -P -F '#{pane_id}' -- \
-    "${WRAP[@]}" "$AGENT" "$@" "$ELATE_PROMPT") || exit 1
+    "${WRAP[@]}" "$AGENT" "$@") || exit 1
   tmux select-layout -t "$WINDOW_ID" even-horizontal
   echo "$AGENT pane=$AGENT_PANE $PICKED brief=$BRIEF_PANE window=$WINDOW_ID dir=$CWD"
   exit 0
@@ -187,7 +213,12 @@ fi
 
 PROMPT_FILE=$(mktemp "${TMPDIR:-/tmp}/elate-prompt-XXXXXX")
 printf '%s' "$ELATE_PROMPT" >"$PROMPT_FILE"
-LAUNCH=(python3 "$HERDR_SCRIPT" launch --agent "$AGENT" --no-permission-flag --cwd "$CWD" --prompt-file "$PROMPT_FILE")
+LAUNCH=(python3 "$HERDR_SCRIPT" launch --agent "$AGENT" --cwd "$CWD" --prompt-file "$PROMPT_FILE")
+if [ "$AGENT" = agy ]; then
+  LAUNCH+=("${AGY_ARGS[@]}")
+else
+  LAUNCH+=(--no-permission-flag)
+fi
 for arg in "$@"; do LAUNCH+=("--arg=$arg"); done
 if [ "$MUX" = app ]; then
   LAUNCH+=(--space "$SPACE" --tab "$TAB" --name "$AGENT_NAME" --no-parent)
