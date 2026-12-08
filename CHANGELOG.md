@@ -1,5 +1,30 @@
 # skills
 
+## 1.2.0
+
+### Minor Changes
+
+- 8eda872: Add adapt to transfer a session to a new agent pane with a durable handoff, acknowledgement, and a plan-only dry run and a live rehearsal that keeps the source open.
+- 2e34442: Add the `space`, `launch`, `deliver` and `dialog` verbs to the `herdr` skill
+- cd392b5: Add the `move` and `watch` verbs to the `herdr` skill
+- ce500bd: Add the `herdr` skill with the `seat`, `whois`, `read` and `roster` verbs for the Herdr app and TUI
+- c68193b: Add the `relaunch` and `close` verbs to the `herdr` skill
+- 455cbd5: Use shared Herdr mechanics in session and pane skills.
+- 559a757: Support startup arguments and configured permission modes in Herdr launches.
+- c6b6bab: Start Antigravity CLI (`agy`) from elate, and launch, relaunch and resume it from herdr
+- 9fad8fa: `herdr` `launch` and `relaunch` count an agent as started once it reports any status, so a resumed session that goes straight to work no longer hangs
+- 07a54a6: `herdr` `launch` and `relaunch` give up after 15 seconds by default instead of 180
+- d1072d2: `herdr` `launch` and `relaunch` no longer wait for the permission footer, which a narrow terminal cuts off; an idle agent is ready
+- 9fee4df: Add the open-prs-for-review skill
+- 2146e81: Resume an explicit saved session safely in Herdr.
+
+### Patch Changes
+
+- 9972ef8: Check launch readiness every second in `herdr`, so `launch` and `relaunch` return as soon as the agent is up.
+- 9aa152f: Report finished terminals correctly when relaunching.
+- d174b05: Hold relaunch when another program replaces the agent during handoff.
+- fc1ef0e: Tighten the open-prs-for-review description
+
 ## 1.1.0
 
 ### Minor Changes
