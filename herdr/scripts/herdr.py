@@ -1335,7 +1335,34 @@ DEFAULT_PERMISSION = {
     "codex": ["--dangerously-bypass-approvals-and-sandbox"],
     "agy": ["--dangerously-skip-permissions"],
 }
+AGY_MODEL = re.compile(
+    r"^(?:gemini-4-)?(neon|carbon|hydrogen)(?:-(low|medium|high|xhigh|max))?$"
+)
+AGY_DEFAULT_EFFORT = "high"
+AGY_EFFORTS = {
+    "neon": ("low", "medium", "high", "xhigh"),
+    "carbon": ("low", "medium", "high"),
+    "hydrogen": ("low", "medium", "high", "xhigh"),
+}
 AGENT_PROCESS_NAMES = {"agy": ("agy", "antigravity")}
+
+
+def agy_model_flags(model, effort):
+    match = AGY_MODEL.match(model.lower()) if model else None
+    if not match:
+        return (["--model", model] if model else []) + (
+            ["--effort", effort] if effort else []
+        )
+    family = match.group(1)
+    level = (effort or match.group(2) or AGY_DEFAULT_EFFORT).lower()
+    if level not in AGY_EFFORTS[family]:
+        raise Fail(
+            USAGE,
+            "usage",
+            f"agy lists no gemini-4-{family}-{level}; {family} runs at "
+            + ", ".join(AGY_EFFORTS[family]),
+        )
+    return ["--model", f"gemini-4-{match.group(1)}-{level}"]
 
 
 def resume_head(kind, session):
@@ -1352,9 +1379,7 @@ def agent_argv(kind, head, permission, model, effort, backend, name=None):
         return argv
     if kind == "agy":
         argv = ["agy", *head, *flags]
-        argv += ["--model", model] if model else []
-        argv += ["--effort", effort] if effort else []
-        return argv
+        return argv + agy_model_flags(model, effort)
     argv = ["codex", *head] + (["--no-daemon"] if backend == "app" else []) + flags
     argv += ["--model", model] if model else []
     argv += ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
@@ -1415,6 +1440,9 @@ def whois_report(system, backend, target, permission_flag):
     effort = who["effort"] or (
         codex_effort(tokens) if kind == "codex" else flag_value(tokens, "--effort")
     )
+    suffixed = AGY_MODEL.match(model.lower()) if kind == "agy" and model else None
+    if suffixed and suffixed.group(2):
+        effort = suffixed.group(2)
     command = resume_command(
         kind, session, model, effort, permission_flag, backend.name
     )
@@ -1867,6 +1895,18 @@ def cmd_relaunch(system, args):
                     target=target,
                 )
             head = resume_head(agent, who["session"])
+        plan = plan_launch(
+            backend,
+            agent,
+            head,
+            args.model or (who["model"] if args.resume else None),
+            args.effort or (who["effort"] if args.resume else None),
+            args.name,
+            args.permission_flag,
+            args.fail_pattern,
+            args.timeout,
+            args.arg,
+        )
         if who["agent_pid"] is None:
             idle, why = shell_is_idle(process_table(system), backend.facts(target)["pid"])
             if not idle:
@@ -1895,18 +1935,6 @@ def cmd_relaunch(system, args):
                 target=target,
             )
         replaced = backend.fresh_shell(target)
-        plan = plan_launch(
-            backend,
-            agent,
-            head,
-            args.model or (who["model"] if args.resume else None),
-            args.effort or (who["effort"] if args.resume else None),
-            args.name,
-            args.permission_flag,
-            args.fail_pattern,
-            args.timeout,
-            args.arg,
-        )
         ready = launch_in(system, backend, target, plan, args.cwd or who["cwd"])
     except Fail as failure:
         failure.extra.setdefault("exited_agent", state["exited"])
