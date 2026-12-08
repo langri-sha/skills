@@ -11,7 +11,7 @@ description: >-
   (create-session).
 metadata:
   author: langri-sha
-  version: '1.0.0'
+  version: '1.1.0'
 ---
 
 # Herdr
@@ -75,6 +75,11 @@ start. A blocked or failed launch is reported without resending the prompt.
 `--no-permission-flag` leaves the agent's configured permission mode in effect;
 the launcher cannot verify which mode it selected. It cannot be combined with
 `--permission-flag`.
+
+`--agent` is `claude`, `codex` or `agy`, Antigravity CLI. `agy` starts with
+`--dangerously-skip-permissions`, takes its startup prompt as `-i`, and resumes
+with `--resume ID`. `whois` reads an agy session from the `presence/ID.lock`
+file the running process holds open, so a fresh agy resumes too.
 
 ## Task to verb
 

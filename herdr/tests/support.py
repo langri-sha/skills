@@ -85,7 +85,7 @@ class FakeRunner:
         return [call for call in self.calls if call[: len(prefix)] == prefix]
 
 
-def run_verb(argv, runner, environ=None, pid=902, home=None, clock=None, kill=None):
+def run_verb(argv, runner, environ=None, pid=902, home=None, clock=None, kill=None, proc=None):
     system = herdr.System(
         runner=runner,
         environ=environ or {},
@@ -94,6 +94,7 @@ def run_verb(argv, runner, environ=None, pid=902, home=None, clock=None, kill=No
         clock=clock,
         which=lambda name: f"/usr/bin/{name}",
         kill=kill,
+        proc=proc or "/nonexistent",
     )
     out = io.StringIO()
     with contextlib.redirect_stdout(out):

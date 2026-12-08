@@ -70,6 +70,7 @@ class System:
         clock=None,
         which=None,
         kill=None,
+        proc=None,
     ):
         self.kill = kill or os.kill
         self.runner = runner or subprocess_runner
@@ -78,6 +79,7 @@ class System:
         self.environ = os.environ if environ is None else environ
         self.pid = os.getpid() if pid is None else pid
         self.home = Path(home) if home else Path.home()
+        self.proc = Path(proc) if proc else Path("/proc")
 
     def run(self, argv, timeout=30):
         return self.runner(list(argv), timeout)
@@ -173,6 +175,8 @@ def agent_kind(raw):
         return "claude"
     if raw.startswith("codex"):
         return "codex"
+    if raw.startswith(("agy", "antigravity")):
+        return "agy"
     return raw or None
 
 
@@ -1236,13 +1240,14 @@ def command_tokens(args):
 def runs_agent(tokens, kind):
     if not tokens:
         return False
+    names = AGENT_PROCESS_NAMES.get(kind, (kind,))
     executable = os.path.basename(tokens[0])
-    if executable == kind:
+    if executable in names:
         return True
     return (
         executable in ("node", "bun", "deno")
         and len(tokens) > 1
-        and os.path.basename(tokens[1]) == kind
+        and os.path.basename(tokens[1]) in names
     )
 
 
@@ -1276,8 +1281,28 @@ def codex_effort(tokens):
 def argv_session(kind, tokens):
     if kind == "claude":
         return flag_value(tokens, "--resume", "-r", "--session-id")
+    if kind == "agy":
+        return flag_value(tokens, "--resume", "--conversation", "-r")
     if "resume" in tokens[:-1]:
         return tokens[tokens.index("resume") + 1]
+    return None
+
+
+AGY_PRESENCE = re.compile(r"/presence/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.lock$")
+
+
+def agy_session(system, pid):
+    try:
+        entries = list((system.proc / str(pid) / "fd").iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        try:
+            found = AGY_PRESENCE.search(os.readlink(entry))
+        except OSError:
+            continue
+        if found:
+            return found.group(1)
     return None
 
 
@@ -1295,6 +1320,10 @@ def transcript_of(system, kind, session):
         pattern, base = f"*/{session}.jsonl", system.home / ".claude" / "projects"
     elif kind == "codex":
         pattern, base = f"**/*{session}*.jsonl", system.home / ".codex" / "sessions"
+    elif kind == "agy":
+        logs = system.home / ".gemini" / "antigravity-cli" / "brain" / session
+        path = logs / ".system_generated" / "logs" / "transcript.jsonl"
+        return str(path) if path.is_file() else None
     else:
         return None
     found = sorted(base.glob(pattern)) if base.is_dir() else []
@@ -1304,7 +1333,13 @@ def transcript_of(system, kind, session):
 DEFAULT_PERMISSION = {
     "claude": ["--permission-mode", "bypassPermissions"],
     "codex": ["--dangerously-bypass-approvals-and-sandbox"],
+    "agy": ["--dangerously-skip-permissions"],
 }
+AGENT_PROCESS_NAMES = {"agy": ("agy", "antigravity")}
+
+
+def resume_head(kind, session):
+    return ["resume", session] if kind == "codex" else ["--resume", session]
 
 
 def agent_argv(kind, head, permission, model, effort, backend, name=None):
@@ -1315,6 +1350,11 @@ def agent_argv(kind, head, permission, model, effort, backend, name=None):
         argv += ["--effort", effort] if effort else []
         argv += ["--name", name] if name else []
         return argv
+    if kind == "agy":
+        argv = ["agy", *head, *flags]
+        argv += ["--model", model] if model else []
+        argv += ["--effort", effort] if effort else []
+        return argv
     argv = ["codex", *head] + (["--no-daemon"] if backend == "app" else []) + flags
     argv += ["--model", model] if model else []
     argv += ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
@@ -1324,8 +1364,10 @@ def agent_argv(kind, head, permission, model, effort, backend, name=None):
 def resume_command(kind, session, model, effort, permission, backend):
     if not session or kind not in DEFAULT_PERMISSION:
         return None
-    head = ["--resume", session] if kind == "claude" else ["resume", session]
-    argv = agent_argv(kind, head, permission, model, effort, backend)
+    try:
+        argv = agent_argv(kind, resume_head(kind, session), permission, model, effort, backend)
+    except Fail:
+        return None
     return shlex.join(argv)
 
 
@@ -1357,6 +1399,8 @@ def whois_report(system, backend, target, permission_flag):
                 session, source = recorded.get("sessionId"), "sessions-file"
             name = name or recorded.get("name")
             cwd = cwd or recorded.get("cwd")
+    if not session and proc is not None and kind == "agy":
+        session, source = agy_session(system, proc.pid), "presence-lock"
     if not session and proc is not None:
         session, source = argv_session(kind, tokens), "argv"
     if not who["session"]:
@@ -1369,7 +1413,7 @@ def whois_report(system, backend, target, permission_flag):
         source = None
     model = who["model"] or flag_value(tokens, "--model", "-m")
     effort = who["effort"] or (
-        flag_value(tokens, "--effort") if kind == "claude" else codex_effort(tokens)
+        codex_effort(tokens) if kind == "codex" else flag_value(tokens, "--effort")
     )
     command = resume_command(
         kind, session, model, effort, permission_flag, backend.name
@@ -1611,8 +1655,10 @@ def plan_launch(backend, agent, head, model, effort, name, permission, patterns,
         backend.name,
         name if agent == "claude" else None,
     )
+    if prompt is not None and agent == "agy":
+        argv += ["-i", prompt]
     argv += list(extra)
-    if prompt is not None:
+    if prompt is not None and agent != "agy":
         argv += ["--", prompt]
     return {
         "argv": argv,
@@ -1811,7 +1857,7 @@ def cmd_relaunch(system, args):
                 raise Fail(USAGE, "usage", "an explicit session requires --agent and a nonempty session ID", target=target)
             if who["agent_pid"] is not None and (who["kind"] != agent or who["session"] != args.resume_session):
                 raise Fail(WRONG_STATE, "session_mismatch", "the running agent is not the requested session; nothing was pressed", target=target)
-            head = ["--resume", args.resume_session] if agent == "claude" else ["resume", args.resume_session]
+            head = resume_head(agent, args.resume_session)
         elif args.resume:
             if agent != who["kind"] or not who["session"]:
                 raise Fail(
@@ -1820,11 +1866,7 @@ def cmd_relaunch(system, args):
                     "there is no session of that agent to resume in this terminal",
                     target=target,
                 )
-            head = (
-                ["--resume", who["session"]]
-                if agent == "claude"
-                else ["resume", who["session"]]
-            )
+            head = resume_head(agent, who["session"])
         if who["agent_pid"] is None:
             idle, why = shell_is_idle(process_table(system), backend.facts(target)["pid"])
             if not idle:
@@ -2213,7 +2255,7 @@ def build_parser():
     launch.add_argument("--space")
     launch.add_argument("--tab")
     launch.add_argument("--worker-of", metavar="TERMINAL")
-    launch.add_argument("--agent", choices=["claude", "codex"], default="claude")
+    launch.add_argument("--agent", choices=["claude", "codex", "agy"], default="claude")
     launch.add_argument("--model")
     launch.add_argument("--effort")
     launch.add_argument("--name")
@@ -2235,7 +2277,7 @@ def build_parser():
     dialog.add_argument("--answer", metavar="OPTION")
     relaunch = sub.add_parser("relaunch", help="swap or resume the agent in a terminal")
     relaunch.add_argument("target")
-    relaunch.add_argument("--agent", choices=["claude", "codex"])
+    relaunch.add_argument("--agent", choices=["claude", "codex", "agy"])
     relaunch.add_argument("--model")
     relaunch.add_argument("--effort")
     relaunch.add_argument("--name")
