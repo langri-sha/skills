@@ -49,7 +49,7 @@ project.testTask.exec('python3 -B -m unittest discover -s herdr/tests')
 project.testTask.exec('node --test evals/land-renovate/harness/*.test.js')
 
 project.package?.addEngine('pnpm', '>= 11.0.0')
-project.package?.addField('packageManager', 'pnpm@12.26.0')
+project.package?.addField('packageManager', 'pnpm@12.27.0')
 project.package?.addField('private', true)
 
 // `LICENSE` is maintained by hand, so the license is declared here rather
