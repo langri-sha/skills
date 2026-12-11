@@ -22,6 +22,10 @@ OLD_AGENT = processes(
     (800, 1, "pts/3", "/usr/bin/bash -i"),
     (810, 800, "pts/3", "/opt/agents/claude --model opus --effort high"),
 )
+CODEX_CLEAR = (
+    "hc", "label", "t7", "herdr.agent=", "claude.session=", "claude.model=",
+    "claude.effort=", "--json",
+)
 OLD_SHELL = processes((800, 1, "pts/3", "/usr/bin/bash -i"))
 TERRAFORM = processes(
     (800, 1, "pts/3", "/usr/bin/bash -i"), (810, 800, "pts/3", "terraform apply")
@@ -485,6 +489,7 @@ class RelaunchSavedSession(unittest.TestCase):
         scenario.pop(("hc", "send", "t7", f"cd /tmp/repo && {RESUME_COMMAND}", "--json"))
         command = "codex resume saved-id --no-daemon --dangerously-bypass-approvals-and-sandbox --model gpt-x --no-alt-screen"
         scenario[("hc", "send", "t7", f"cd /tmp/repo && {command}", "--json")] = ok({})
+        scenario[CODEX_CLEAR] = ok({})
         _, _, code, out = relaunch(scenario, "--resume-session", "saved-id", "--agent", "codex", "--model", "gpt-x", "--arg=--no-alt-screen")
         self.assertEqual(code, 0)
         self.assertEqual(out["command"], command)
@@ -499,12 +504,33 @@ class RelaunchAsAnotherAgent(unittest.TestCase):
         scenario = resume_scenario()
         scenario.pop(("hc", "send", "t7", f"cd /tmp/repo && {RESUME_COMMAND}", "--json"))
         scenario[("hc", "send", "t7", f"cd /tmp/repo && {command}", "--json")] = ok({})
+        scenario[CODEX_CLEAR] = ok({})
         scenario[GET][-2] = record(pid=801, reported=False, status={"app": "codex", "state": "idle"})
         scenario[READ] = [screen(PROMPT), screen(PROMPT), screen("gpt-x xhigh\n")]
         _, _, code, out = relaunch(scenario, "--agent", "codex", "--model", "gpt-x")
         self.assertEqual(code, 0)
         self.assertEqual(out["command"], command)
         self.assertIs(out["resumed"], False)
+
+    def test_relaunching_as_codex_clears_the_labels_of_the_agent_it_replaces(self):
+        command = (
+            "codex --no-daemon --dangerously-bypass-approvals-and-sandbox "
+            "--model gpt-x"
+        )
+        scenario = resume_scenario()
+        scenario.pop(("hc", "send", "t7", f"cd /tmp/repo && {RESUME_COMMAND}", "--json"))
+        scenario[("hc", "send", "t7", f"cd /tmp/repo && {command}", "--json")] = ok({})
+        scenario[CODEX_CLEAR] = ok({})
+        scenario[GET][-2] = record(pid=801, reported=False, status={"app": "codex", "state": "idle"})
+        scenario[READ] = [screen(PROMPT), screen(PROMPT), screen("gpt-x xhigh\n")]
+        runner, _, code, _ = relaunch(scenario, "--agent", "codex", "--model", "gpt-x")
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.ran("hc", "label"), [CODEX_CLEAR])
+
+    def test_relaunching_as_claude_leaves_the_labels_to_its_hook(self):
+        runner, _, code, _ = relaunch(resume_scenario(), "--resume")
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.ran("hc", "label"), [])
 
     def test_an_agent_cannot_be_resumed_as_another_kind(self):
         _, _, code, out = relaunch(resume_scenario(), "--resume", "--agent", "codex")
