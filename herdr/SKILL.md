@@ -93,7 +93,9 @@ labels outlive agy and a restart, so a tool can find the conversation, model and
 effort of a terminal that is back at a shell. Values agy was started without are
 blanked. The result gains `recorded` (the labels, or null) and, when null,
 `record_failed`; a failed recording never fails the launch. The TUI has no
-labels, and agy started outside these verbs is not recorded.
+labels, and agy started outside these verbs is not recorded. A codex launch or
+relaunch in the app clears the kind, session, model and effort labels, so the
+agent it replaces cannot be resumed into it.
 
 ## Task to verb
 
