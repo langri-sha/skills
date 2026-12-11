@@ -447,3 +447,8 @@ class WhoisIgnoresLabelsOfAnotherAgent(unittest.TestCase):
         out = self.whois(labels, f"agy --resume {SESSION}", AGY_STATUS)
         self.assertEqual(out["session"], SESSION)
         self.assertIsNone(out["model"])
+
+    def test_a_terminal_without_any_agent_labels_gets_no_kind_note(self):
+        out = self.whois({"where": "Project / Worker"}, f"agy --resume {SESSION}", AGY_STATUS)
+        self.assertEqual(out["session"], SESSION)
+        self.assertNotIn("labels ignored", " ".join(out["degraded"]))
