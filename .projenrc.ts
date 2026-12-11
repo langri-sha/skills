@@ -44,6 +44,8 @@ const project = new Project({
   worktrunk: {},
 })
 
+project.gitignore.exclude('__pycache__/')
+
 project.testTask.exec('node --test test/*.test.js')
 project.testTask.exec('python3 -B -m unittest discover -s herdr/tests')
 project.testTask.exec('node --test evals/land-renovate/harness/*.test.js')
