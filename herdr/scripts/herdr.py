@@ -1483,9 +1483,10 @@ def whois_report(system, backend, target, permission_flag):
         )
     kind = kind or who["agent"]
     labelled = {key: who[key] for key in ("session", "model", "effort")}
+    labels = who["labels"] if who["session_source"] == "label" else {}
     label_kind = (
-        (who["labels"].get(AGENT_LABEL) or "claude")
-        if who["session_source"] == "label"
+        labels.get(AGENT_LABEL) or "claude"
+        if labels.get(AGENT_LABEL) or labels.get("claude.session")
         else kind
     )
     if kind and kind != label_kind:
