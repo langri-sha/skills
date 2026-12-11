@@ -1407,6 +1407,9 @@ def agy_labels(system, backend, target, name, cwd):
     }
 
 
+STALE_LABELS = {AGENT_LABEL: "", "claude.session": ""}
+
+
 def record_agy(system, backend, agent, target, name, cwd):
     if agent != "agy" or backend.name != "app":
         return {}
@@ -1414,6 +1417,10 @@ def record_agy(system, backend, agent, target, name, cwd):
         labels = agy_labels(system, backend, target, name, cwd)
         backend.record_agent(target, labels)
     except Fail as failure:
+        try:
+            backend.record_agent(target, STALE_LABELS)
+        except Fail:
+            pass
         return {"recorded": None, "record_failed": failure.reason}
     return {"recorded": labels}
 
