@@ -44,4 +44,5 @@ node_modules/
 !/.config
 !/.config/wt.toml
 !/renovate.json5
+__pycache__/
 !/.projenrc.ts
