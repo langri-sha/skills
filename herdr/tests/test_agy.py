@@ -10,12 +10,14 @@ from test_whois import app_runner, record
 
 AGY_SCREEN = "Gemini 4 Neon (High)\n> \n"
 AGY_STATUS = {"app": "antigravity", "state": "idle"}
+CLEAR = ("hc", "label", "t7", "herdr.agent=", "claude.session=", "--json")
 
 
 def agy_scenario(command):
     return scenario(
         {
             SEND: None,
+            CLEAR: ok({}),
             ("hc", "send", "t7", command, "--json"): SENT,
             GET: [terminal(), terminal(AGY_STATUS)],
             READ: [screen(PROMPT), screen(AGY_SCREEN)],
@@ -242,6 +244,7 @@ class RelaunchAsAgy(unittest.TestCase):
         scenario[PS] = [OLD_SHELL, OLD_SHELL, OLD_SHELL, OLD_SHELL, NEW_SHELL, NEW_AGENT]
         scenario.pop(("hc", "send", "t7", f"cd /tmp/repo && {RESUME_COMMAND}", "--json"))
         scenario[("hc", "send", "t7", f"cd /tmp/repo && {command}", "--json")] = ok({})
+        scenario[CLEAR] = ok({})
         scenario[GET][-2] = relaunch_record(pid=801, reported=False, status=AGY_STATUS)
         scenario[READ] = [screen("user@host:~/repo$ \n"), screen(PROMPT), screen(PROMPT), screen(AGY_SCREEN)]
         _, _, code, out = relaunch(
@@ -361,13 +364,24 @@ class RecordAgy(unittest.TestCase):
         self.assertIsNone(out["recorded"])
         self.assertIn("record_failed", out)
 
+    def test_a_failed_recording_clears_the_kind_and_session_of_an_earlier_agent(self):
+        responses = self.launching(labels={CLEAR: ok({})})
+        runner, code, out = launch_with_proc(responses, "--model", "neon", session=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.ran(*LABEL), [CLEAR])
+
+    def test_a_failed_clear_does_not_fail_the_launch(self):
+        responses = self.launching(labels={CLEAR: failed(1, text="boom")})
+        _, code, out = launch_with_proc(responses, "--model", "neon", session=None)
+        self.assertEqual(code, 0)
+        self.assertIsNone(out["recorded"])
+
     def test_launch_records_nothing_when_no_conversation_shows_up(self):
-        responses = self.launching()
+        responses = self.launching(labels={CLEAR: ok({})})
         runner, code, out = launch_with_proc(responses, "--model", "neon", session=None)
         self.assertEqual(code, 0)
         self.assertIsNone(out["recorded"])
         self.assertEqual(out["record_failed"], "no agy conversation found to record")
-        self.assertEqual(runner.ran(*LABEL), [])
 
     def test_launch_of_another_agent_labels_nothing(self):
         runner, code, out = launch(scenario(), "--agent", "claude", "--model", "sonnet", "--effort", "high")
