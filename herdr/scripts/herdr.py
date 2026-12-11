@@ -1482,7 +1482,18 @@ def whois_report(system, backend, target, permission_flag):
             process_table(system), who["root_pid"], kinds
         )
     kind = kind or who["agent"]
-    session, source = who["session"], who["session_source"]
+    labelled = {key: who[key] for key in ("session", "model", "effort")}
+    label_kind = (
+        (who["labels"].get(AGENT_LABEL) or "claude")
+        if who["session_source"] == "label"
+        else kind
+    )
+    if kind and kind != label_kind:
+        degraded.append(
+            f"the terminal labels name {label_kind}, not {kind}; labels ignored"
+        )
+        labelled = dict.fromkeys(labelled)
+    session, source = labelled["session"], who["session_source"]
     name, cwd = who["name"], who["cwd"]
     if proc is not None and kind == "claude":
         recorded = read_json_file(
@@ -1497,7 +1508,7 @@ def whois_report(system, backend, target, permission_flag):
         session, source = agy_session(system, proc.pid), "presence-lock"
     if not session and proc is not None:
         session, source = argv_session(kind, tokens), "argv"
-    if not who["session"]:
+    if not labelled["session"]:
         degraded.append(
             f"no session on the terminal; session read from {source}"
             if session
@@ -1505,8 +1516,8 @@ def whois_report(system, backend, target, permission_flag):
         )
     if not session:
         source = None
-    model = who["model"] or flag_value(tokens, "--model", "-m")
-    effort = who["effort"] or (
+    model = labelled["model"] or flag_value(tokens, "--model", "-m")
+    effort = labelled["effort"] or (
         codex_effort(tokens) if kind == "codex" else flag_value(tokens, "--effort")
     )
     suffixed = AGY_MODEL.match(model.lower()) if kind == "agy" and model else None

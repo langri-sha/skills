@@ -407,3 +407,43 @@ class RecordAgy(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out["recorded"]["claude.session"], "saved-id")
         self.assertEqual(out["recorded"]["claude.cwd"], "/tmp/repo")
+
+
+class WhoisIgnoresLabelsOfAnotherAgent(unittest.TestCase):
+    def whois(self, labels, args, status):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        table = processes((800, 1, "pts/3", "-bash"), (820, 800, "pts/3", args))
+        _, out = run_verb(
+            ["--backend", "app", "whois", "t7"],
+            app_runner(record(labels=labels, status=status), table),
+            home=home.name,
+        )
+        return out
+
+    def test_labels_naming_agy_are_used_by_a_running_agy(self):
+        labels = {
+            "herdr.agent": "agy",
+            "claude.session": OTHER_SESSION,
+            "claude.model": "gemini-4-neon-low",
+            "claude.effort": "low",
+        }
+        out = self.whois(labels, "agy", AGY_STATUS)
+        self.assertEqual(out["session"], OTHER_SESSION)
+        self.assertEqual(out["session_source"], "label")
+        self.assertEqual(out["effort"], "low")
+
+    def test_labels_naming_agy_are_ignored_by_a_running_claude(self):
+        labels = {"herdr.agent": "agy", "claude.session": OTHER_SESSION, "claude.model": "gemini-4-neon-low"}
+        out = self.whois(labels, f"claude --resume {SESSION} --model opus", None)
+        self.assertEqual(out["kind"], "claude")
+        self.assertEqual(out["session"], SESSION)
+        self.assertEqual(out["session_source"], "argv")
+        self.assertEqual(out["model"], "opus")
+        self.assertIn("the terminal labels name agy, not claude; labels ignored", out["degraded"])
+
+    def test_unkinded_labels_are_claudes_and_ignored_by_a_running_agy(self):
+        labels = {"claude.session": OTHER_SESSION, "claude.model": "opus"}
+        out = self.whois(labels, f"agy --resume {SESSION}", AGY_STATUS)
+        self.assertEqual(out["session"], SESSION)
+        self.assertIsNone(out["model"])
