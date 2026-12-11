@@ -780,6 +780,13 @@ class AppBackend:
                 rolled_back=True,
             )
 
+    def record_agent(self, target, labels):
+        _, result = self.hc(
+            "label", target, *[f"{key}={value}" for key, value in labels.items()], "--json"
+        )
+        if result.code != 0:
+            raise fail_from(result, "hc label", target)
+
     def relabel(self, target, space_id, tab_id, before):
         _, result = self.hc(
             "label", target, f"herdr.space={space_id}", f"herdr.tab={tab_id}", "--json"
@@ -1365,6 +1372,52 @@ def agy_model_flags(model, effort):
     return ["--model", f"gemini-4-{match.group(1)}-{level}"]
 
 
+AGENT_LABEL = "herdr.agent"
+RECORD_SECONDS = 10
+
+
+def agy_labels(system, backend, target, name, cwd):
+    def running():
+        pid = backend.facts(target)["pid"]
+        _, proc, tokens = find_agent_process(process_table(system), pid, ["agy"])
+        session = agy_session(system, proc.pid) if proc else None
+        session = session or (argv_session("agy", tokens) if proc else None)
+        return (proc, tokens, session) if session else None
+
+    found = until(system, running, RECORD_SECONDS, lambda: backend.pace(target, 1))
+    if not found:
+        raise Fail(
+            WRONG_STATE, "no_conversation", "no agy conversation found to record", target=target
+        )
+    proc, tokens, session = found
+    try:
+        cwd = os.readlink(system.proc / str(proc.pid) / "cwd")
+    except OSError:
+        pass
+    model = flag_value(tokens, "--model", "-m")
+    suffixed = AGY_MODEL.match(model.lower()) if model else None
+    effort = (suffixed.group(2) if suffixed else None) or flag_value(tokens, "--effort")
+    return {
+        AGENT_LABEL: "agy",
+        "claude.session": session,
+        "claude.cwd": cwd or "",
+        "claude.name": name or "",
+        "claude.model": model or "",
+        "claude.effort": effort or "",
+    }
+
+
+def record_agy(system, backend, agent, target, name, cwd):
+    if agent != "agy" or backend.name != "app":
+        return {}
+    try:
+        labels = agy_labels(system, backend, target, name, cwd)
+        backend.record_agent(target, labels)
+    except Fail as failure:
+        return {"recorded": None, "record_failed": failure.reason}
+    return {"recorded": labels}
+
+
 def resume_head(kind, session):
     return ["resume", session] if kind == "codex" else ["--resume", session]
 
@@ -1752,7 +1805,8 @@ def cmd_launch(system, args):
     )
     if args.target:
         ready = launch_in(system, backend, args.target, plan, args.cwd)
-        return launch_result(args.target, args, plan, ready, None)
+        recorded = record_agy(system, backend, args.agent, args.target, args.name, args.cwd)
+        return {**launch_result(args.target, args, plan, ready, None), **recorded}
     if backend.name != "app":
         raise Fail(
             USAGE,
@@ -1766,7 +1820,8 @@ def cmd_launch(system, args):
     )
     placed = backend.adopt(address, placement)
     ready = await_launch(system, backend, address, plan["spec"])
-    return launch_result(address, args, plan, ready, placed)
+    recorded = record_agy(system, backend, args.agent, address, args.name, args.cwd)
+    return {**launch_result(address, args, plan, ready, placed), **recorded}
 
 
 HANDOFF_REQUEST = (
@@ -1935,7 +1990,9 @@ def cmd_relaunch(system, args):
                 target=target,
             )
         replaced = backend.fresh_shell(target)
-        ready = launch_in(system, backend, target, plan, args.cwd or who["cwd"])
+        cwd = args.cwd or who["cwd"]
+        ready = launch_in(system, backend, target, plan, cwd)
+        recorded = record_agy(system, backend, agent, target, args.name or who["name"], cwd)
     except Fail as failure:
         failure.extra.setdefault("exited_agent", state["exited"])
         failure.extra["previous"] = previous
@@ -1950,6 +2007,7 @@ def cmd_relaunch(system, args):
         "exited_agent": exited,
         "replaced_shell": replaced,
         "command": plan["line"],
+        **recorded,
         **{k: v for k, v in ready.items() if k != "target"},
     }
 

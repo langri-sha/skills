@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import PS, SESSION, FakeClock, FakeRunner, ok, processes, run_verb
-from test_launch import GET, PROMPT, READ, SEND, SENT, launch, scenario, screen, terminal
+from support import PS, SESSION, OTHER_SESSION, FakeClock, FakeRunner, failed, ok, processes, run_verb
+from test_launch import GET, PROMPT, READ, SEND, SENT, SHELL_ONLY, launch, scenario, screen, terminal
 from test_relaunch import NEW_AGENT, NEW_SHELL, OLD_SHELL, RESUME_COMMAND, record as relaunch_record, relaunch, resume_scenario
 from test_whois import app_runner, record
 
@@ -260,3 +260,136 @@ class RelaunchAsAgy(unittest.TestCase):
         self.assertIs(out["exited_agent"], False)
         self.assertEqual(runner.ran("hc", "keys"), [])
         self.assertEqual(kill.calls, [])
+
+
+AGY_ARGS = "agy --dangerously-skip-permissions --model gemini-4-neon-high"
+LABEL = ("hc", "label", "t7")
+
+
+def label_call(session=SESSION, cwd="/tmp/repo", name="", model="gemini-4-neon-high", effort="high"):
+    return (
+        *LABEL,
+        "herdr.agent=agy",
+        f"claude.session={session}",
+        f"claude.cwd={cwd}",
+        f"claude.name={name}",
+        f"claude.model={model}",
+        f"claude.effort={effort}",
+        "--json",
+    )
+
+
+def agent_table(args=AGY_ARGS, pid=810):
+    return processes(
+        (800, 1, "pts/3", "/usr/bin/bash -i"), (pid, 800, "pts/3", args)
+    )
+
+
+def proc_tree(directory, pid=810, session=SESSION, cwd="/tmp/repo"):
+    root = Path(directory, "proc", str(pid))
+    (root / "fd").mkdir(parents=True)
+    if session:
+        (root / "fd" / "46").symlink_to(
+            f"/home/user/.gemini/antigravity-cli/presence/{session}.lock"
+        )
+    (root / "cwd").symlink_to(cwd)
+    return Path(directory, "proc")
+
+
+def launch_with_proc(responses, *argv, table=None, session=SESSION):
+    home = tempfile.TemporaryDirectory()
+    clock = FakeClock()
+    runner = FakeRunner(responses, clock=clock)
+    code, out = run_verb(
+        ["--backend", "app", "launch", "--in", "t7", "--agent", "agy", *argv],
+        runner,
+        clock=clock,
+        home=home.name,
+        proc=proc_tree(home.name, session=session),
+    )
+    home.cleanup()
+    return runner, code, out
+
+
+class RecordAgy(unittest.TestCase):
+    def launching(self, table=None, labels=None, command=AGY_ARGS):
+        responses = agy_scenario(command)
+        responses[PS] = [SHELL_ONLY, table or agent_table()]
+        responses[("hc", "wait", "t7", "--timeout", "1", "--json", "--output", "herdr-pace-sentinel")] = ok(
+            {"ended": False, "reason": "timeout", "terminal": "t7"}
+        )
+        return {**responses, **(labels or {})}
+
+    def test_launch_labels_the_terminal_with_the_conversation_of_the_agent(self):
+        responses = self.launching(labels={label_call(name="scout"): ok({})})
+        runner, code, out = launch_with_proc(responses, "--model", "neon", "--name", "scout")
+        self.assertEqual(code, 0)
+        self.assertEqual(out["recorded"]["claude.session"], SESSION)
+        self.assertEqual(out["recorded"]["herdr.agent"], "agy")
+        self.assertEqual(runner.ran(*LABEL), [label_call(name="scout")])
+
+    def test_launch_reads_the_session_of_a_resume_from_its_argument_without_a_lock(self):
+        args = f"agy --resume {OTHER_SESSION} --dangerously-skip-permissions --model gemini-4-neon-high"
+        responses = self.launching(table=agent_table(args), labels={label_call(session=OTHER_SESSION): ok({})})
+        runner, code, out = launch_with_proc(responses, "--model", "neon", session=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(out["recorded"]["claude.session"], OTHER_SESSION)
+
+    def test_launch_blanks_the_model_and_effort_of_an_agent_started_without_them(self):
+        label = label_call(model="", effort="")
+        responses = self.launching(
+            table=agent_table("agy --dangerously-skip-permissions"),
+            labels={label: ok({})},
+            command="agy --dangerously-skip-permissions",
+        )
+        runner, code, out = launch_with_proc(responses)
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.ran(*LABEL), [label])
+
+    def test_launch_takes_the_effort_of_a_plain_model_from_its_flag(self):
+        args = "agy --dangerously-skip-permissions --model claude-sonnet-5-5 --effort high"
+        label = label_call(model="claude-sonnet-5-5")
+        responses = self.launching(table=agent_table(args), labels={label: ok({})}, command=args)
+        runner, code, out = launch_with_proc(responses, "--model", "claude-sonnet-5-5", "--effort", "high")
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.ran(*LABEL), [label])
+
+    def test_launch_still_succeeds_when_labelling_fails(self):
+        responses = self.launching(labels={label_call(): failed(1, text="boom")})
+        _, code, out = launch_with_proc(responses, "--model", "neon")
+        self.assertEqual(code, 0)
+        self.assertIsNone(out["recorded"])
+        self.assertIn("record_failed", out)
+
+    def test_launch_records_nothing_when_no_conversation_shows_up(self):
+        responses = self.launching()
+        runner, code, out = launch_with_proc(responses, "--model", "neon", session=None)
+        self.assertEqual(code, 0)
+        self.assertIsNone(out["recorded"])
+        self.assertEqual(out["record_failed"], "no agy conversation found to record")
+        self.assertEqual(runner.ran(*LABEL), [])
+
+    def test_launch_of_another_agent_labels_nothing(self):
+        runner, code, out = launch(scenario(), "--agent", "claude", "--model", "sonnet", "--effort", "high")
+        self.assertEqual(code, 0)
+        self.assertNotIn("recorded", out)
+        self.assertEqual(runner.ran(*LABEL), [])
+
+    def test_relaunch_labels_the_resumed_terminal(self):
+        command = "agy --resume saved-id --dangerously-skip-permissions --model gemini-4-neon-high"
+        scenario = resume_scenario()
+        new_agent = processes(
+            (801, 1, "pts/3", "/usr/bin/bash -i"), (811, 801, "pts/3", command)
+        )
+        scenario[PS] = [OLD_SHELL, OLD_SHELL, OLD_SHELL, OLD_SHELL, NEW_SHELL, new_agent]
+        scenario.pop(("hc", "send", "t7", f"cd /tmp/repo && {RESUME_COMMAND}", "--json"))
+        scenario[("hc", "send", "t7", f"cd /tmp/repo && {command}", "--json")] = ok({})
+        scenario[GET][-2] = relaunch_record(pid=801, reported=False, status=AGY_STATUS)
+        scenario[READ] = [screen("user@host:~/repo$ \n"), screen(PROMPT), screen(PROMPT), screen(AGY_SCREEN)]
+        scenario[label_call(session="saved-id")] = ok({})
+        runner, _, code, out = relaunch(
+            scenario, "--resume-session", "saved-id", "--agent", "agy", "--model", "neon"
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(out["recorded"]["claude.session"], "saved-id")
+        self.assertEqual(out["recorded"]["claude.cwd"], "/tmp/repo")

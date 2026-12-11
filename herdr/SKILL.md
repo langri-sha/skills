@@ -86,6 +86,15 @@ the family is not listed at, such as `xhigh` for carbon. Any other model keeps
 `--effort`. `whois` reads an agy session from the `presence/ID.lock` file the
 running process holds open, so a fresh agy resumes too.
 
+In the app, `launch` and `relaunch` of agy label the terminal once it is up:
+`herdr.agent=agy` plus `claude.session`, `claude.cwd`, `claude.name`,
+`claude.model` and `claude.effort`, the keys `whois` reads for every agent. The
+labels outlive agy and a restart, so a tool can find the conversation, model and
+effort of a terminal that is back at a shell. Values agy was started without are
+blanked. The result gains `recorded` (the labels, or null) and, when null,
+`record_failed`; a failed recording never fails the launch. The TUI has no
+labels, and agy started outside these verbs is not recorded.
+
 ## Task to verb
 
 | Task                                                                                                                                 | Verb                                                                        |
