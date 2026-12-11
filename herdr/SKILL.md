@@ -97,7 +97,9 @@ labels, and agy started outside these verbs is not recorded. The labels name the
 conversation agy was launched with: switching conversations inside agy leaves
 them on the launch conversation. A codex launch or relaunch in the app clears
 the kind, session, model and effort labels, so the agent it replaces cannot be
-resumed into it.
+resumed into it. `whois` uses the labelled session, model and effort only when
+`herdr.agent` (claude when absent) names the agent running there; otherwise it
+reads them from the process and says so under `degraded`.
 
 ## Task to verb
 
