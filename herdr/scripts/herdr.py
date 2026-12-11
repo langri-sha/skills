@@ -1408,10 +1408,19 @@ def agy_labels(system, backend, target, name, cwd):
 
 
 STALE_LABELS = {AGENT_LABEL: "", "claude.session": ""}
+CODEX_LABELS = {**STALE_LABELS, "claude.model": "", "claude.effort": ""}
 
 
-def record_agy(system, backend, agent, target, name, cwd):
-    if agent != "agy" or backend.name != "app":
+def record_launch(system, backend, agent, target, name, cwd):
+    if backend.name != "app":
+        return {}
+    if agent == "codex":
+        try:
+            backend.record_agent(target, CODEX_LABELS)
+        except Fail:
+            pass
+        return {}
+    if agent != "agy":
         return {}
     try:
         labels = agy_labels(system, backend, target, name, cwd)
@@ -1812,7 +1821,7 @@ def cmd_launch(system, args):
     )
     if args.target:
         ready = launch_in(system, backend, args.target, plan, args.cwd)
-        recorded = record_agy(system, backend, args.agent, args.target, args.name, args.cwd)
+        recorded = record_launch(system, backend, args.agent, args.target, args.name, args.cwd)
         return {**launch_result(args.target, args, plan, ready, None), **recorded}
     if backend.name != "app":
         raise Fail(
@@ -1827,7 +1836,7 @@ def cmd_launch(system, args):
     )
     placed = backend.adopt(address, placement)
     ready = await_launch(system, backend, address, plan["spec"])
-    recorded = record_agy(system, backend, args.agent, address, args.name, args.cwd)
+    recorded = record_launch(system, backend, args.agent, address, args.name, args.cwd)
     return {**launch_result(address, args, plan, ready, placed), **recorded}
 
 
@@ -1999,7 +2008,7 @@ def cmd_relaunch(system, args):
         replaced = backend.fresh_shell(target)
         cwd = args.cwd or who["cwd"]
         ready = launch_in(system, backend, target, plan, cwd)
-        recorded = record_agy(system, backend, agent, target, args.name or who["name"], cwd)
+        recorded = record_launch(system, backend, agent, target, args.name or who["name"], cwd)
     except Fail as failure:
         failure.extra.setdefault("exited_agent", state["exited"])
         failure.extra["previous"] = previous

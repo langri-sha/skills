@@ -32,6 +32,10 @@ COMMAND = "claude --permission-mode bypassPermissions --model sonnet --effort hi
 SEND = ("hc", "send", "t7", COMMAND, "--json")
 READ = ("hc", "read", "t7", "--lines", "0", "--json")
 GET = ("hc", "get", "t7", "--json")
+CODEX_CLEAR = (
+    "hc", "label", "t7", "herdr.agent=", "claude.session=", "claude.model=",
+    "claude.effort=", "--json",
+)
 
 
 def terminal(status=None, state="live", reported=False, pid=800):
@@ -392,6 +396,7 @@ class LaunchCodex(unittest.TestCase):
             PS: [SHELL_ONLY, SHELL_RUNNING],
             READ: [screen(PROMPT), screen("gpt-x xhigh · ~/repo\n")],
             ("hc", "send", "t7", command, "--json"): SENT,
+            CODEX_CLEAR: ok({}),
         }
         runner = FakeRunner(responses, clock=FakeClock())
         code, out = run_verb(
@@ -411,6 +416,24 @@ class LaunchCodex(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertEqual(out["command"], command)
+        self.assertEqual(runner.ran("hc", "label"), [CODEX_CLEAR])
+
+    def test_codex_launch_still_succeeds_when_clearing_the_labels_fails(self):
+        command = "codex --no-daemon --dangerously-bypass-approvals-and-sandbox"
+        responses = {
+            GET: [terminal(), terminal({"app": "codex", "state": "idle"})],
+            PS: [SHELL_ONLY, SHELL_RUNNING],
+            READ: [screen(PROMPT), screen("gpt-x xhigh · ~/repo\n")],
+            ("hc", "send", "t7", command, "--json"): SENT,
+            CODEX_CLEAR: failed(1, text="boom"),
+        }
+        runner = FakeRunner(responses, clock=FakeClock())
+        code, _ = run_verb(
+            ["--backend", "app", "launch", "--in", "t7", "--agent", "codex"],
+            runner,
+            clock=runner.clock,
+        )
+        self.assertEqual(code, 0)
 
 
 class LaunchIntoATuiPane(unittest.TestCase):
