@@ -9,7 +9,7 @@ const project = new Project({
     entrypoint: '',
     homepage: 'https://github.com/langri-sha/skills#readme',
     licensed: false,
-    minNodeVersion: '24.22.1',
+    minNodeVersion: '26.15.0',
     repository: 'git+https://github.com/langri-sha/skills.git',
 
     type: 'module',
